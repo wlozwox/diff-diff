@@ -971,6 +971,64 @@ class TestBootstrapValidation:
             )
 
 
+class TestEmptyClusterColumnName:
+    """``cluster=""`` names a column; only ``cluster=None`` means the unit (#1311)."""
+
+    @staticmethod
+    def _panel():
+        rng = np.random.default_rng(0)
+        n = 400
+        cohort, district = rng.choice([0, 3, 4], n), np.arange(n) % 40
+        shock = rng.normal(scale=0.6, size=(40, 6))
+        df = pd.DataFrame(
+            [
+                (i, t, cohort[i], district[i], shock[district[i], t] + 0.4 * (0 < cohort[i] <= t))
+                for i in range(n)
+                for t in range(1, 6)
+            ],
+            columns=["unit", "time", "cohort", "", "index"],
+        )
+        df["district"] = df[""]
+        df["weight"] = 1.0 + (df["unit"] % 3)
+        df["logit"] = (df["index"] + rng.logistic(size=len(df)) > 0).astype(int)
+        df["poisson"] = rng.poisson(np.exp(0.5 + df["index"]))
+        df["ols"] = df["index"] + rng.normal(size=len(df))
+        return df
+
+    @pytest.mark.parametrize(
+        ("method", "option"),
+        [
+            ("ols", "analytic"),
+            ("ols", "bootstrap"),
+            ("ols", "survey"),
+            ("logit", "analytic"),
+            ("logit", "survey"),
+            ("poisson", "analytic"),
+            ("poisson", "survey"),
+        ],
+    )
+    def test_same_inference_as_named_column(self, method, option):
+        df = self._panel()
+        fit_kwargs, init_kwargs = {}, {}
+        if option == "bootstrap":
+            init_kwargs = {"n_bootstrap": 49, "seed": 0}
+        elif option == "survey":
+            fit_kwargs = {"survey_design": SurveyDesign(weights="weight")}
+
+        empty, named = (
+            WooldridgeDiD(method=method, cluster=cluster, **init_kwargs).fit(
+                df, method, "unit", "time", "cohort", **fit_kwargs
+            )
+            for cluster in ("", "district")
+        )
+
+        assert empty.att == named.att
+        assert empty.se == named.se
+        assert empty.n_clusters == named.n_clusters
+        if option != "survey":
+            assert empty.n_clusters == 40
+
+
 class TestBootstrapClusterLevel:
     """Regression test: bootstrap must draw weights at the analytic cluster level."""
 
