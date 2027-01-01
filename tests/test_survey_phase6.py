@@ -888,6 +888,26 @@ class TestReplicateWeightVariance:
         with pytest.raises(ValueError, match="Cannot identify"):
             solve_logit(X, y, weights=w)
 
+    def test_solve_logit_fits_as_many_shares_as_parameters(self):
+        """As many shares as parameters identify the fit, with or without zero-weight rows."""
+        from diff_diff.linalg import solve_logit
+
+        X = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [5.0, 7.0], [3.0, 2.0]])
+        y = np.array([0.2, 0.3, 0.6, 0.9, 0.1])
+        w = np.array([1.0, 2.0, 1.0, 0.0, 0.0])
+        beta, probs = solve_logit(X, y, weights=w, outcome_model=True)
+        log_odds = np.log(y / (1 - y))
+        expected = [log_odds[0], log_odds[1] - log_odds[0], log_odds[2] - log_odds[0]]
+        np.testing.assert_allclose(beta, expected, atol=1e-8)
+        np.testing.assert_allclose(probs[:3], y[:3], atol=1e-10)
+
+        # 0/1 outcomes are separated then, and the classes of a treatment are never shares.
+        for outcome_model in (True, False):
+            with pytest.raises(ValueError, match="Cannot identify"):
+                solve_logit(X, np.round(y), weights=w, outcome_model=outcome_model)
+        with pytest.raises(ValueError, match="Cannot identify"):
+            solve_logit(X, y, weights=w)
+
     def test_solve_logit_rank_deficient_positive_weight_subset_error_mode(self):
         """solve_logit with rank_deficient_action='error' should reject when
         positive-weight subset is rank-deficient."""

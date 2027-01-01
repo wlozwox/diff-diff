@@ -8158,6 +8158,32 @@ class TestNonlinearRowsWithoutWeight:
         only = self._fit(d[inside], method, self.DESIGN, **covariates)
         assert fit.att == pytest.approx(only.att, rel=1e-8) and fit.se > 0
 
+    def test_as_many_shares_in_the_domain_as_parameters(self):
+        """Eight district waves and eight parameters: the ATT is a double difference of log odds (#1475)."""
+        shares = {
+            ("A", 0, 0, True): (0.20, 0.30),
+            ("B", 2, 0, True): (0.25, 0.60),
+            ("C", 0, 1, True): (0.40, 0.50),
+            ("D", 2, 1, True): (0.30, 0.65),
+            ("E", 0, 0, False): (0.30, 0.40),
+            ("F", 2, 1, False): (0.45, 0.50),
+        }
+        rows = [(*key, wave, y) for key, ys in shares.items() for wave, y in enumerate(ys, 1)]
+        d = pd.DataFrame(rows, columns=["unit", "first", "x", "inside", "wave", "y"])
+        design, domain = SurveyDesign(psu="unit").subpopulation(d, d["inside"])
+        fit = self._fit(domain, "logit", design, exovar=["x"])
+
+        def effect(treated, control):
+            before, after, c_before, c_after = (
+                np.log(p / (1 - p)) for p in (*shares[treated], *shares[control])
+            )
+            untreated = before + c_after - c_before
+            return shares[treated][1] - 1 / (1 + np.exp(-untreated))
+
+        pairs = [(("B", 2, 0, True), ("A", 0, 0, True)), (("D", 2, 1, True), ("C", 0, 1, True))]
+        assert fit.att == pytest.approx(np.mean([effect(*pair) for pair in pairs]), abs=1e-8)
+        assert fit.se > 0
+
     @pytest.mark.parametrize("method, bad", [("logit", 2.0), ("poisson", -1.0)])
     def test_outcome_out_of_range_in_the_domain_is_refused(self, method, bad):
         d = self._panel()

@@ -4095,8 +4095,11 @@ def solve_logit(
             eff_dropped_original = list(eff_rank_info[1])
             X_with_intercept = np.delete(X_with_intercept, eff_rank_info[1], axis=1)
             k = X_with_intercept.shape[1]
-        # Check sample-size identification AFTER column dropping
-        if n_pos <= k:
+        # Check sample-size identification AFTER column dropping. With as many rows as
+        # parameters the fit reproduces every outcome: no finite fit for a 0/1 outcome,
+        # an identified one for shares.
+        shares = outcome_model and bool(np.any((y_pos != 0) & (y_pos != 1)))
+        if n_pos <= k and not shares:
             raise ValueError(
                 f"Only {n_pos} positive-weight observation(s) for "
                 f"{k} parameters (after rank reduction). "
